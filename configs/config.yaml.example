@@ -74,6 +74,8 @@ storage:
   directory: storage/uploads # 本地上传目录，相对于应用工作目录
   public_url: /uploads       # 公开文件访问路径前缀
   max_size: 10               # 单个上传文件大小上限（MB）
+  rate_limit: 60             # 单 IP 在窗口内允许的上传次数（0 表示不限制，建议生产搭配网关/磁盘配额）
+  rate_window_seconds: 60    # 上传限流窗口（秒）
   # 扩展名与文件内容探测出的 MIME 必须同时匹配；SVG 默认不开放，避免脚本注入
   allowed_types:
     jpg: image/jpeg

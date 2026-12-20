@@ -47,11 +47,35 @@ type RefreshTokenRequest struct {
 // LoginError 是携带业务错误码的登录失败（验证码错误、账户被锁定等）：
 // Handler 据此返回对应的业务码，前端可针对错误码刷新验证码或提示锁定剩余时间。
 type LoginError struct {
-	Code    int
-	Message string
+	Code     int
+	Message  string
+	TenantID uint
 }
 
 func (e *LoginError) Error() string { return e.Message }
+
+// LoginTenantID 让审计层在登录失败时也能把事件归属到实际尝试的租户。
+func (e *LoginError) LoginTenantID() uint { return e.TenantID }
+
+// LoginAttemptError 为普通的登录失败错误补充已解析的租户 ID，
+// 同时通过 Unwrap 保留原错误类型（errors.As 对 *LoginError 的判断仍成立）。
+type LoginAttemptError struct {
+	TenantID uint
+	Err      error
+}
+
+func (e *LoginAttemptError) Error() string       { return e.Err.Error() }
+func (e *LoginAttemptError) Unwrap() error       { return e.Err }
+func (e *LoginAttemptError) LoginTenantID() uint { return e.TenantID }
+
+// LoginErrorTenantID 返回登录错误已经解析出的租户 ID；无法确定时返回 0。
+func LoginErrorTenantID(err error) uint {
+	var withTenant interface{ LoginTenantID() uint }
+	if errors.As(err, &withTenant) {
+		return withTenant.LoginTenantID()
+	}
+	return 0
+}
 
 func newLoginError(code int, message string) *LoginError {
 	return &LoginError{Code: code, Message: message}
@@ -243,6 +267,14 @@ func splitTenantFromUsername(req *LoginRequest) {
 // 租户内生效，角色编码供 Casbin 鉴权识别身份，TokenVersion 用于改密/改角色后
 // 使旧 token 失效。
 func (s *AuthService) attemptLogin(ctx context.Context, tenantID uint, tenantCode string, req *LoginRequest, ip string) (*LoginResponse, error) {
+	res, err := s.attemptLoginCore(ctx, tenantID, tenantCode, req, ip)
+	if err != nil {
+		return nil, &LoginAttemptError{TenantID: tenantID, Err: err}
+	}
+	return res, nil
+}
+
+func (s *AuthService) attemptLoginCore(ctx context.Context, tenantID uint, tenantCode string, req *LoginRequest, ip string) (*LoginResponse, error) {
 	loginCfg := app.Cfg.Login
 	now := time.Now()
 
@@ -303,7 +335,9 @@ func (s *AuthService) attemptLogin(ctx context.Context, tenantID uint, tenantCod
 
 	roleCodes := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
-		roleCodes = append(roleCodes, r.Code)
+		if r.Status == 1 {
+			roleCodes = append(roleCodes, r.Code)
+		}
 	}
 
 	pair, err := jwtpkg.GenerateTokenPair(tenantID, tenantCode, user.ID, user.Username, roleCodes, user.TokenVersion)
@@ -348,6 +382,17 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*LoginR
 		return nil, newLoginError(errcode.ErrTokenInvalid, "refresh token 无效")
 	}
 
+	// 租户停用或被删除后，已签发的 refresh token 也必须立即失效；
+	// 同时读取最新租户编码，租户改码后新令牌不再携带旧编码。
+	tenantCode := claims.TenantCode
+	if claims.TenantID != model.PlatformTenantID {
+		tenant, err := s.tenantRepo.GetByID(ctx, claims.TenantID)
+		if err != nil || tenant.Status != 1 {
+			return nil, newLoginError(errcode.ErrTokenInvalid, "所属租户不存在或已停用，请重新登录")
+		}
+		tenantCode = tenant.Code
+	}
+
 	// 以 refresh token 自带的租户为界读取用户（用户与角色都重新从数据库取）。
 	tenantCtx := repository.WithTenant(ctx, claims.TenantID)
 	user, err := s.userRepo.GetByID(tenantCtx, claims.UserID)
@@ -365,9 +410,11 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*LoginR
 
 	roleCodes := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
-		roleCodes = append(roleCodes, r.Code)
+		if r.Status == 1 {
+			roleCodes = append(roleCodes, r.Code)
+		}
 	}
-	pair, err := jwtpkg.GenerateTokenPair(claims.TenantID, claims.TenantCode, user.ID, user.Username, roleCodes, user.TokenVersion)
+	pair, err := jwtpkg.GenerateTokenPair(claims.TenantID, tenantCode, user.ID, user.Username, roleCodes, user.TokenVersion)
 	if err != nil {
 		return nil, errors.New("生成 Token 失败")
 	}
@@ -377,7 +424,7 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*LoginR
 		ExpiresAt:        pair.AccessExpiresAt.Unix(),
 		RefreshExpiresAt: pair.RefreshExpiresAt.Unix(),
 		TenantID:         claims.TenantID,
-		TenantCode:       claims.TenantCode,
+		TenantCode:       tenantCode,
 		UserID:           user.ID,
 		Username:         user.Username,
 		Nickname:         user.Nickname,

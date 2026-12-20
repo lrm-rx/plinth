@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -52,5 +54,42 @@ func TestSwaggerRoutes(t *testing.T) {
 	}
 	if !strings.Contains(ui.Body.String(), "swagger") {
 		t.Fatal("swagger UI page does not look like the swagger index")
+	}
+}
+
+func TestUploadedFileStaticRoute(t *testing.T) {
+	previousCfg := app.Cfg
+	previousLog := app.Log
+	t.Cleanup(func() {
+		app.Cfg = previousCfg
+		app.Log = previousLog
+	})
+	app.Log = zap.NewNop().Sugar()
+	app.Cfg.Server.Mode = gin.TestMode
+	app.Cfg.Server.AllowOrigins = nil
+	app.Cfg.Server.TrustedProxies = nil
+	dir := t.TempDir()
+	app.Cfg.Storage.PublicURL = "/uploads"
+	app.Cfg.Storage.Directory = dir
+	if err := os.MkdirAll(filepath.Join(dir, "2026", "01"), 0o755); err != nil {
+		t.Fatalf("mkdir upload dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2026", "01", "a.txt"), []byte("uploaded"), 0o644); err != nil {
+		t.Fatalf("write uploaded file: %v", err)
+	}
+
+	engine, err := NewEngine()
+	if err != nil {
+		t.Fatalf("NewEngine() error = %v", err)
+	}
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/2026/01/a.txt", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "uploaded" {
+		t.Fatalf("GET uploaded file = status %d body %q", rec.Code, rec.Body.String())
+	}
+	list := httptest.NewRecorder()
+	engine.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/uploads/2026/01/", nil))
+	if list.Code == http.StatusOK && strings.Contains(list.Body.String(), "a.txt") {
+		t.Fatal("upload static route exposed a directory listing")
 	}
 }

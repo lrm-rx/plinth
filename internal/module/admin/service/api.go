@@ -5,6 +5,7 @@ import (
 
 	"github.com/lrm-rx/plinth/internal/model"
 	"github.com/lrm-rx/plinth/internal/repository"
+	"gorm.io/gorm/clause"
 )
 
 // APIService 是"接口管理"的业务层：把 Handler 传来的请求参数翻译成对 Repository 的调用。
@@ -34,6 +35,9 @@ type UpdateAPIRequest struct {
 
 // Create 登记一个新接口；接口以"路径+方法"标识，可被菜单绑定后生成 Casbin 策略。
 func (s *APIService) Create(ctx context.Context, req *CreateAPIRequest) error {
+	if err := requirePlatformOperator(ctx); err != nil {
+		return err
+	}
 	api := &model.SysAPI{
 		Path:        req.Path,
 		Method:      req.Method,
@@ -48,6 +52,9 @@ func (s *APIService) GetByID(ctx context.Context, id uint) (*model.SysAPI, error
 }
 
 func (s *APIService) Update(ctx context.Context, id uint, req *UpdateAPIRequest) error {
+	if err := requirePlatformOperator(ctx); err != nil {
+		return err
+	}
 	api, err := s.apiRepo.GetByID(ctx, id)
 	if err != nil {
 		return notFoundOr(err, "API 不存在")
@@ -68,13 +75,21 @@ func (s *APIService) Update(ctx context.Context, id uint, req *UpdateAPIRequest)
 }
 
 func (s *APIService) Delete(ctx context.Context, id uint) error {
+	if err := requirePlatformOperator(ctx); err != nil {
+		return err
+	}
 	return s.apiRepo.Delete(ctx, id)
 }
 
 // List 分页查询接口，按分组、id 升序返回，便于管理界面分组展示。
 func (s *APIService) List(ctx context.Context, page, pageSize int) ([]model.SysAPI, int64, error) {
 	return s.apiRepo.PageList(ctx, page, pageSize, &repository.QueryOptions{
-		Order: []string{"`group` ASC", "id ASC"},
+		OrderClauses: []clause.Expression{
+			clause.OrderBy{Columns: []clause.OrderByColumn{
+				{Column: clause.Column{Name: "group"}},
+				{Column: clause.Column{Name: "id"}},
+			}},
+		},
 	})
 }
 

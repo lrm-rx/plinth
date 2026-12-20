@@ -100,6 +100,10 @@ func (s *RoleService) Update(ctx context.Context, id uint, req *UpdateRoleReques
 	if err != nil {
 		return notFoundOr(err, "角色不存在")
 	}
+	if role.Code == model.SuperAdminRoleCode && req.Status != nil && *req.Status == 0 {
+		return errors.New("系统内置超级管理员角色不可停用")
+	}
+	wasEnabled := role.Status == 1
 
 	if req.Name != "" {
 		role.Name = req.Name
@@ -111,7 +115,31 @@ func (s *RoleService) Update(ctx context.Context, id uint, req *UpdateRoleReques
 	if req.Remark != "" {
 		role.Remark = req.Remark
 	}
-	return s.roleRepo.Update(ctx, role)
+	if req.Status == nil {
+		return s.roleRepo.Update(ctx, role)
+	}
+
+	policyMu.Lock()
+	defer policyMu.Unlock()
+	return cache.WithPolicyLock(func() error {
+		if err := s.roleRepo.Update(ctx, role); err != nil {
+			return err
+		}
+		if wasEnabled && role.Status == 0 {
+			// 让现有会话真正失效，避免管理员稍后重新启用角色时旧令牌自动恢复权限。
+			if err := repository.NewUserRepo().IncrementTokenVersionForRole(ctx, id); err != nil {
+				return err
+			}
+		}
+		updated, err := s.roleRepo.GetByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.applyRolePolicyLocked(ctx, updated); err != nil {
+			return reloadPolicyError("同步角色状态权限失败", err)
+		}
+		return s.savePolicyLocked()
+	})
 }
 
 // Delete 删除角色：先删数据库记录，再同步清除该角色在 Casbin 中的策略并清空权限缓存。
@@ -168,35 +196,12 @@ func (s *RoleService) SetMenus(ctx context.Context, roleID uint, menuIDs []uint)
 		if err != nil {
 			return err
 		}
-		subject := rolePolicySubject(role)
-
-		if _, err := app.Enforcer.RemoveFilteredPolicy(0, subject); err != nil {
-			return reloadPolicyError("清除旧权限策略失败", err)
+		if err := s.applyRolePolicyLocked(ctx, role); err != nil {
+			return reloadPolicyError("重建角色权限策略失败", err)
 		}
-		if len(menuIDs) > 0 {
-			menus, err := s.menuRepo.GetByIDs(ctx, menuIDs)
-			if err != nil {
-				return reloadPolicyError("读取菜单权限失败", err)
-			}
-			var policies [][]string
-			for _, m := range menus {
-				for _, api := range m.APIs {
-					policies = append(policies, []string{subject, api.Path, api.Method})
-				}
-			}
-			// 多个菜单可能绑定同一接口（如详情与编辑共用 GET），导致策略重复，
-			// casbin_rule 的唯一约束会拒绝重复行，这里先去重再写入。
-			policies = dedupePolicies(policies)
-			if len(policies) > 0 {
-				if _, err := app.Enforcer.AddPolicies(policies); err != nil {
-					return reloadPolicyError("写入权限策略失败", err)
-				}
-			}
-		}
-		if err := app.Enforcer.SavePolicy(); err != nil {
+		if err := s.savePolicyLocked(); err != nil {
 			return reloadPolicyError("保存权限策略失败", err)
 		}
-		cache.ClearAllPermissionCache()
 		return nil
 	})
 }
@@ -204,6 +209,9 @@ func (s *RoleService) SetMenus(ctx context.Context, roleID uint, menuIDs []uint)
 // SetAPIs 直接用接口列表重建该角色的 Casbin 策略（不依赖菜单的补充授权方式）。
 // 与 SetMenus 一样同时持有进程内互斥与 Redis 分布式锁。
 func (s *RoleService) SetAPIs(ctx context.Context, roleID uint, apis []RoleAPIItem) error {
+	if err := validateRoleAPIItems(ctx, apis); err != nil {
+		return err
+	}
 	policyMu.Lock()
 	defer policyMu.Unlock()
 
@@ -218,8 +226,10 @@ func (s *RoleService) SetAPIs(ctx context.Context, roleID uint, apis []RoleAPIIt
 			return reloadPolicyError("清除旧权限策略失败", err)
 		}
 		var policies [][]string
-		for _, api := range apis {
-			policies = append(policies, []string{subject, api.Path, api.Method})
+		if role.Status == 1 {
+			for _, api := range apis {
+				policies = append(policies, []string{subject, api.Path, api.Method})
+			}
 		}
 		// 同上：去除重复策略行，避免 casbin_rule 唯一约束报错。
 		policies = dedupePolicies(policies)
@@ -228,10 +238,96 @@ func (s *RoleService) SetAPIs(ctx context.Context, roleID uint, apis []RoleAPIIt
 				return reloadPolicyError("写入权限策略失败", err)
 			}
 		}
-		if err := app.Enforcer.SavePolicy(); err != nil {
+		if err := s.savePolicyLocked(); err != nil {
 			return reloadPolicyError("保存权限策略失败", err)
 		}
-		cache.ClearAllPermissionCache()
+		return nil
+	})
+}
+
+// applyRolePolicyLocked 用角色当前状态与当前绑定的菜单重建其内存策略。
+// 调用方必须持有 policyMu 与分布式策略锁。
+func (s *RoleService) applyRolePolicyLocked(ctx context.Context, role *model.SysRole) error {
+	subject := rolePolicySubject(role)
+	if _, err := app.Enforcer.RemoveFilteredPolicy(0, subject); err != nil {
+		return err
+	}
+	if role.Status != 1 || len(role.Menus) == 0 {
+		return nil
+	}
+	menuIDs := make([]uint, 0, len(role.Menus))
+	for i := range role.Menus {
+		menuIDs = append(menuIDs, role.Menus[i].ID)
+	}
+	menus, err := s.menuRepo.GetByIDs(ctx, menuIDs)
+	if err != nil {
+		return err
+	}
+	var policies [][]string
+	for i := range menus {
+		// 停用菜单不能再向任何角色贡献接口权限。
+		if menus[i].Status != 1 {
+			continue
+		}
+		for _, api := range menus[i].APIs {
+			policies = append(policies, []string{subject, api.Path, api.Method})
+		}
+	}
+	policies = dedupePolicies(policies)
+	if len(policies) > 0 {
+		if _, err := app.Enforcer.AddPolicies(policies); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *RoleService) savePolicyLocked() error {
+	if err := app.Enforcer.SavePolicy(); err != nil {
+		return err
+	}
+	cache.ClearAllPermissionCache()
+	return nil
+}
+
+// RebuildTenantPolicies 重建当前租户全部角色的策略：菜单启用状态、菜单 API 绑定或
+// 角色状态变化后调用，确保已回收的权限不会残留在 Casbin 内存/数据库中。
+func (s *RoleService) RebuildTenantPolicies(ctx context.Context) error {
+	policyMu.Lock()
+	defer policyMu.Unlock()
+	return cache.WithPolicyLock(func() error {
+		roles, err := s.roleRepo.List(ctx, &repository.QueryOptions{Preloads: []string{"Menus"}})
+		if err != nil {
+			return err
+		}
+		for i := range roles {
+			if err := s.applyRolePolicyLocked(ctx, &roles[i]); err != nil {
+				return reloadPolicyError("重建租户角色权限策略失败", err)
+			}
+		}
+		if err := s.savePolicyLocked(); err != nil {
+			return reloadPolicyError("保存租户权限策略失败", err)
+		}
+		return nil
+	})
+}
+
+// RemoveTenantPolicies 删除某租户全部角色的策略，供删除租户时清理。
+func (s *RoleService) RemoveTenantPolicies(ctx context.Context, tenantID uint, roleCodes []string) error {
+	if len(roleCodes) == 0 {
+		return nil
+	}
+	policyMu.Lock()
+	defer policyMu.Unlock()
+	return cache.WithPolicyLock(func() error {
+		for _, code := range roleCodes {
+			if _, err := app.Enforcer.RemoveFilteredPolicy(0, fmt.Sprintf("%d:%s", tenantID, code)); err != nil {
+				return reloadPolicyError("清除租户权限策略失败", err)
+			}
+		}
+		if err := s.savePolicyLocked(); err != nil {
+			return reloadPolicyError("保存租户权限策略清理结果失败", err)
+		}
 		return nil
 	})
 }
@@ -278,7 +374,7 @@ func (s *RoleService) GetAPIs(ctx context.Context, roleID uint) ([]RoleAPIItem, 
 		return nil, notFoundOr(err, "角色不存在")
 	}
 
-	policies := app.Enforcer.GetFilteredPolicy(0, role.Code)
+	policies := app.Enforcer.GetFilteredPolicy(0, rolePolicySubject(role))
 	items := make([]RoleAPIItem, 0, len(policies))
 	for _, p := range policies {
 		if len(p) >= 3 {

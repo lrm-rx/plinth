@@ -5,9 +5,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lrm-rx/plinth/internal/app"
+	"github.com/lrm-rx/plinth/internal/pkg/cache"
 	"github.com/lrm-rx/plinth/internal/pkg/errcode"
 	"github.com/lrm-rx/plinth/internal/pkg/response"
 	"github.com/lrm-rx/plinth/internal/pkg/setting"
@@ -74,6 +76,14 @@ func (h *UploadHandler) currentResourceDomain(c *gin.Context) string {
 // @Success 200 {object} response.Response
 // @Router /api/upload [post]
 func (h *UploadHandler) Upload(c *gin.Context) {
+	// 公开上传按来源 IP 限流，避免匿名客户端无限写盘；未初始化缓存（纯单测）时跳过。
+	if app.Cfg.Storage.RateLimit > 0 && app.Cfg.Storage.RateWindowSeconds > 0 && cache.GetStore() != nil {
+		window := time.Duration(app.Cfg.Storage.RateWindowSeconds) * time.Second
+		if !cache.AllowRate("ratelimit:upload:ip:"+c.ClientIP(), app.Cfg.Storage.RateLimit, window) {
+			response.Fail(c, errcode.ErrTooManyRequests, "上传过于频繁，请稍后再试")
+			return
+		}
+	}
 	// 仅当配置了大小上限（> 0，单位 MB）时才限制请求体：
 	// MaxBytesReader 会在读取超限时立刻返回错误，防止超大请求拖垮内存。
 	if app.Cfg.Storage.MaxSize > 0 {

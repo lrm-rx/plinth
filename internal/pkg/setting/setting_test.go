@@ -11,6 +11,7 @@ import (
 	"github.com/lrm-rx/plinth/internal/app"
 	"github.com/lrm-rx/plinth/internal/model"
 	"github.com/lrm-rx/plinth/internal/pkg/cache"
+	"github.com/lrm-rx/plinth/internal/repository"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -109,4 +110,45 @@ func setupSettingTestEnvironment(t *testing.T) {
 		cache.InitStore(previousStore)
 		_ = client.Close()
 	})
+}
+
+// TestSettingsTenantIsolation 验证启动级 RefreshAll 与无租户读取不会把其他租户配置混入平台缓存。
+func TestSettingsTenantIsolation(t *testing.T) {
+	setupSettingTestEnvironment(t)
+	ctx := context.Background()
+	if err := Init(ctx); err != nil {
+		t.Fatalf("Init(platform) error = %v", err)
+	}
+	tenantCtx := repository.WithTenant(ctx, 10)
+	if err := Seed(tenantCtx); err != nil {
+		t.Fatalf("Seed(tenant) error = %v", err)
+	}
+	if err := Set(tenantCtx, "site.name", "Tenant A Name"); err != nil {
+		t.Fatalf("Set(tenant) error = %v", err)
+	}
+	if err := Set(tenantCtx, "log.operation_retain_days", "0"); err != nil {
+		t.Fatalf("Set(tenant log retain) error = %v", err)
+	}
+
+	// 模拟 server 启动时调用 setting.Init(context.Background())。
+	if err := RefreshAll(ctx); err != nil {
+		t.Fatalf("RefreshAll(no tenant) error = %v", err)
+	}
+	if got := Get(ctx, "site.name"); got != "Plinth Admin" {
+		t.Fatalf("platform site.name = %q, want Plinth Admin (tenant value must not leak)", got)
+	}
+	if got := GetInt64(ctx, "log.operation_retain_days"); got != 30 {
+		t.Fatalf("platform log.operation_retain_days = %d, want 30", got)
+	}
+	if got := GetString(tenantCtx, "site.name"); got != "Tenant A Name" {
+		t.Fatalf("tenant site.name = %q, want Tenant A Name", got)
+	}
+
+	var platformRow model.SysConfig
+	if err := app.DB.Where(map[string]interface{}{"tenant_id": 0, "key": "site.name"}).First(&platformRow).Error; err != nil {
+		t.Fatalf("load platform config: %v", err)
+	}
+	if platformRow.Value != "Plinth Admin" {
+		t.Fatalf("platform DB config = %q, want Plinth Admin", platformRow.Value)
+	}
 }

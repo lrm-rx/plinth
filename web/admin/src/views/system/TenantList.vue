@@ -90,6 +90,14 @@
         title="保存后该租户菜单库将收敛到所勾选功能：范围外的菜单（含租户自定义）会被移除，租户内所有角色随之失去对应权限。"
         style="margin-bottom: 12px"
       />
+      <el-alert
+        v-if="!assignLoading && !assignLoaded"
+        type="error"
+        :closable="false"
+        show-icon
+        title="功能分配加载失败，请关闭后重试；为避免误清空权限，保存已禁用"
+        style="margin-bottom: 12px"
+      />
       <el-tree
         ref="menuTreeRef"
         :data="assignTree"
@@ -101,7 +109,7 @@
       />
       <template #footer>
         <el-button @click="assignVisible = false">取消</el-button>
-        <el-button type="primary" :loading="assignLoading" @click="handleAssignSave">保存分配</el-button>
+        <el-button type="primary" :loading="assignLoading" :disabled="!assignLoaded" @click="handleAssignSave">保存分配</el-button>
       </template>
     </el-dialog>
   </div>
@@ -134,6 +142,7 @@ const total = ref(0)
 // 功能分配（平台给租户勾选菜单/模块白名单）
 const assignVisible = ref(false)
 const assignLoading = ref(false)
+const assignLoaded = ref(false)
 const assignTenant = ref<any>(null)
 const assignTree = ref<any[]>([])
 const menuTreeRef = ref<any>(null)
@@ -208,11 +217,13 @@ async function handleDelete(id: number) {
 async function openAssign(row: any) {
   assignTenant.value = row
   assignTree.value = []
+  assignLoaded.value = false
   assignVisible.value = true
   assignLoading.value = true
   try {
     const res: any = await getTenantMenus(row.id)
     assignTree.value = res.data?.tree || []
+    assignLoaded.value = true
     await nextTick()
     menuTreeRef.value?.setCheckedKeys?.(res.data?.assigned_ids || [])
   } catch {
@@ -224,7 +235,7 @@ async function openAssign(row: any) {
 
 // handleAssignSave 提交勾选集合：父节点半选也一并提交，由后端补齐祖先并收敛租户菜单库。
 async function handleAssignSave() {
-  if (!assignTenant.value) return
+  if (!assignTenant.value || !assignLoaded.value || assignLoading.value) return
   const checked: number[] = menuTreeRef.value?.getCheckedKeys?.() || []
   const half: number[] = menuTreeRef.value?.getHalfCheckedKeys?.() || []
   const ids = Array.from(new Set([...checked, ...half])) as number[]

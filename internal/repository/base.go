@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ── 查询选项 ──
@@ -15,14 +16,16 @@ import (
 // 不会对标识符做参数化处理）。它们只能来自可信的服务端代码，绝不能直接采用
 // 客户端输入，否则会引入 SQL 注入风险。
 type QueryOptions struct {
-	Where    map[string]interface{} // 等值条件（字段名 -> 值），多个条件之间按 AND 拼接
-	Search   map[string]string      // 字段名 -> 关键字：渲染成 "field LIKE %kw%" 的模糊查询
-	Conds    []Cond                 // 原始 SQL 条件，用于区间、跨字段 OR 等 Where/Search 表达不了的谓词
-	Order    []string               // 排序规则，例如 ["created_at DESC", "id ASC"]
-	Preloads []string               // 需要预加载的关联（如 "Roles"），可避免 N+1 查询
-	Select   []string               // 要查询的列（投影），用于只取部分字段
-	Group    string
-	Having   map[string]interface{}
+	Where  map[string]interface{} // 等值条件（字段名 -> 值），多个条件之间按 AND 拼接
+	Search map[string]string      // 字段名 -> 关键字：渲染成 "field LIKE %kw%" 的模糊查询
+	Conds  []Cond                 // 原始 SQL 条件，用于区间、跨字段 OR 等 Where/Search 表达不了的谓词
+	Order  []string               // 排序规则，例如 ["created_at DESC", "id ASC"]
+	// OrderClauses 用于需要按数据库方言正确引用列名的排序（例如 PostgreSQL 的保留字列）。
+	OrderClauses []clause.Expression
+	Preloads     []string // 需要预加载的关联（如 "Roles"），可避免 N+1 查询
+	Select       []string // 要查询的列（投影），用于只取部分字段
+	Group        string
+	Having       map[string]interface{}
 }
 
 // Cond 表示一段原始 SQL 查询片段，用来表达 Where（等值）和 Search（单字段
@@ -73,6 +76,9 @@ func (q *QueryOptions) applyAll(db *gorm.DB) *gorm.DB {
 		db = db.Select(q.Select)
 	}
 	for _, o := range q.Order {
+		db = db.Order(o)
+	}
+	for _, o := range q.OrderClauses {
 		db = db.Order(o)
 	}
 	for _, p := range q.Preloads {

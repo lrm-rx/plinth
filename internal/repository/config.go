@@ -36,9 +36,8 @@ func (d *ConfigRepo) ListPublic(ctx context.Context) ([]model.SysConfig, error) 
 }
 
 // UpdateValue 只更新当前租户下 key 对应记录的 value 列。
-// 注意：key 是 SQL 保留字，不能直接写在 SQL 语句里，因此代码用反引号包裹
-// （写成 `key`）来对它转义。
+// 使用 map 条件让 GORM 按当前数据库方言引用列名，避免 MySQL 反引号在 PostgreSQL 报错。
 func (d *ConfigRepo) UpdateValue(ctx context.Context, key, value string) error {
 	return d.scopedDB(ctx).Model(&model.SysConfig{}).
-		Where("`key` = ?", key).Update("value", value).Error
+		Where(map[string]interface{}{"key": key}).Update("value", value).Error
 }

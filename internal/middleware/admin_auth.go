@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/lrm-rx/plinth/internal/model"
 	"github.com/lrm-rx/plinth/internal/pkg/cache"
 	jwtpkg "github.com/lrm-rx/plinth/internal/pkg/jwt"
 	"github.com/lrm-rx/plinth/internal/pkg/response"
@@ -32,6 +33,7 @@ const (
 // 因此它必须注册在一切依赖登录态的中间件之前。
 func AdminAuth() gin.HandlerFunc {
 	userRepo := repository.NewUserRepo()
+	tenantRepo := repository.NewTenantRepo()
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
@@ -65,24 +67,39 @@ func AdminAuth() gin.HandlerFunc {
 			return
 		}
 
+		// 租户被停用/删除后，已有 access token 也必须立即失效。
+		if claims.TenantID != model.PlatformTenantID {
+			tenant, err := tenantRepo.GetByID(c.Request.Context(), claims.TenantID)
+			if err != nil || tenant.Status != 1 {
+				response.Unauthorized(c, "所属租户不存在或已停用，请重新登录")
+				return
+			}
+		}
+
 		// 把租户写进请求 context：其后用户查询/会话版本校验等仓储操作
 		// 都会自动带上 tenant_id 条件，token 只能在自己租户内生效。
 		tenantCtx := repository.WithTenant(c.Request.Context(), claims.TenantID)
 		c.Request = c.Request.WithContext(tenantCtx)
 
-		// 会话撤销：比对 token 版本与用户当前版本
-		// 改密 / 禁用 / 改角色 / 删除用户后，旧 token 立即失效
-		version, err := userRepo.GetTokenVersion(tenantCtx, claims.UserID)
-		if err != nil || version != claims.TokenVersion {
+		// 会话撤销：比对 token 版本与用户当前版本；用户状态和角色也实时从数据库读取，
+		// 因此角色停用/删除、同编码角色重建都不会让旧 token 自动继承新权限。
+		user, err := userRepo.GetByID(tenantCtx, claims.UserID)
+		if err != nil || user.Status != 1 || user.TokenVersion != claims.TokenVersion {
 			response.Unauthorized(c, "登录状态已失效，请重新登录")
 			return
+		}
+		roleCodes := make([]string, 0, len(user.Roles))
+		for i := range user.Roles {
+			if user.Roles[i].Status == 1 {
+				roleCodes = append(roleCodes, user.Roles[i].Code)
+			}
 		}
 
 		c.Set(CtxUserIDKey, claims.UserID)
 		c.Set(CtxUsernameKey, claims.Username)
 		c.Set(CtxTenantIDKey, claims.TenantID)
 		c.Set(CtxTenantCodeKey, claims.TenantCode)
-		c.Set(CtxRoleCodesKey, claims.RoleCodes)
+		c.Set(CtxRoleCodesKey, roleCodes)
 		c.Next()
 	}
 }

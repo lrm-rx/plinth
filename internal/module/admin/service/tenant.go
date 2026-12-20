@@ -8,6 +8,7 @@ import (
 
 	"github.com/lrm-rx/plinth/internal/app"
 	"github.com/lrm-rx/plinth/internal/model"
+	"github.com/lrm-rx/plinth/internal/pkg/cache"
 	"github.com/lrm-rx/plinth/internal/pkg/setting"
 	"github.com/lrm-rx/plinth/internal/pkg/utils"
 	"github.com/lrm-rx/plinth/internal/repository"
@@ -59,12 +60,18 @@ type UpdateTenantRequest struct {
 
 // List 分页返回全部租户（租户为平台级数据，不做租户过滤）。
 func (s *TenantService) List(ctx context.Context, page, pageSize int) ([]model.SysTenant, int64, error) {
+	if err := requirePlatformOperator(ctx); err != nil {
+		return nil, 0, err
+	}
 	return s.tenantRepo.PageList(ctx, page, pageSize, &repository.QueryOptions{
 		Order: []string{"id ASC"},
 	})
 }
 
 func (s *TenantService) GetByID(ctx context.Context, id uint) (*model.SysTenant, error) {
+	if err := requirePlatformOperator(ctx); err != nil {
+		return nil, err
+	}
 	t, err := s.tenantRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, notFoundOr(err, "租户不存在")
@@ -315,6 +322,12 @@ func (s *TenantService) Update(ctx context.Context, id uint, req *UpdateTenantRe
 		}
 		return err
 	}
+	if req.Status != nil && *req.Status == 0 {
+		if err := s.userRepo.IncrementTokenVersionForTenant(ctx, tenant.ID); err != nil {
+			return err
+		}
+		cache.ClearAllPermissionCache()
+	}
 	return nil
 }
 
@@ -329,7 +342,21 @@ func (s *TenantService) Delete(ctx context.Context, id uint) error {
 	if tenant.ID == model.PlatformTenantID {
 		return errors.New("平台租户不可删除")
 	}
-	return s.tenantRepo.Delete(ctx, id)
+	roles, err := s.roleRepo.List(repository.WithTenant(ctx, id), &repository.QueryOptions{})
+	if err != nil {
+		return err
+	}
+	if err := repository.PurgeTenantData(ctx, id); err != nil {
+		return err
+	}
+	if err := s.tenantRepo.Delete(ctx, id); err != nil {
+		return err
+	}
+	roleCodes := make([]string, 0, len(roles))
+	for i := range roles {
+		roleCodes = append(roleCodes, roles[i].Code)
+	}
+	return s.roleSvc.RemoveTenantPolicies(ctx, id, roleCodes)
 }
 
 // validateTenantCode 校验租户编码格式：2~32 位小写字母/数字/下划线/连字符。

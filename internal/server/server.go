@@ -12,6 +12,7 @@ package server
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	_ "github.com/lrm-rx/plinth/docs"
@@ -57,6 +58,12 @@ func NewEngine() (*gin.Engine, error) {
 	// Swagger UI：/swagger/index.html（OpenAPI 规范由 swag init 生成到 docs/）。
 	// 该路由与业务路由一样挂在公开路径下；不需要时可在网关层屏蔽 /swagger。
 	r.GET("/swagger/*any", ginswagger.WrapHandler(swaggerfiles.Handler))
+
+	// 本地上传文件的只读访问。仅当 public_url 是站点内路径时注册，
+	// 外部 CDN 域名由静态资源服务器负责；gin.Dir(..., false) 禁用目录列表。
+	if publicURL := strings.TrimRight(strings.TrimSpace(app.Cfg.Storage.PublicURL), "/"); strings.HasPrefix(publicURL, "/") && publicURL != "" {
+		r.StaticFS(publicURL, gin.Dir(app.Cfg.Storage.Directory, false))
+	}
 	return r, nil
 }
 

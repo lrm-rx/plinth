@@ -53,8 +53,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	res, err := h.svc.Login(c.Request.Context(), &req, c.ClientIP())
 	if err != nil {
-		// 审计失败登录：用尝试的用户名，userID 记 0
-		middleware.RecordLogin(c, "登录", 0, req.Username, false, err.Error())
+		// 审计失败登录：用尝试的用户名，userID 记 0，并归属到本次已解析出的租户。
+		middleware.RecordLogin(c, service.LoginErrorTenantID(err), "登录", 0, req.Username, false, err.Error())
 
 		// 多租户同名：返回候选租户列表，前端据此弹出“选择租户”并自动重试。
 		var sel *service.TenantSelectError
@@ -72,7 +72,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	middleware.RecordLogin(c, "登录", res.UserID, req.Username, true, "")
+	middleware.RecordLogin(c, res.TenantID, "登录", res.UserID, req.Username, true, "")
 	response.OK(c, res)
 }
 
@@ -107,7 +107,7 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	cache.ClearUserPermissions(middleware.GetTenantID(c), userID)
 
-	middleware.RecordLogin(c, "登出", userID, middleware.GetUsername(c), true, "")
+	middleware.RecordLogin(c, middleware.GetTenantID(c), "登出", userID, middleware.GetUsername(c), true, "")
 	response.OK(c, nil)
 }
 

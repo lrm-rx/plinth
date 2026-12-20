@@ -62,12 +62,12 @@ func initialize(*gorm.DB) error {
 	app.Log.Info("database migrated")
 
 	if err := app.SeedData(); err != nil {
-		app.Log.Warnf("seed data: %v", err)
+		return fmt.Errorf("seed data: %w", err)
 	}
 
 	// 预热系统配置：把默认配置写入 DB 并刷新缓存。
 	if err := setting.Init(context.Background()); err != nil {
-		app.Log.Warnf("init settings: %v", err)
+		return fmt.Errorf("init settings: %w", err)
 	}
 	return nil
 }

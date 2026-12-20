@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os"
@@ -150,18 +152,42 @@ type LogConfig struct {
 }
 
 type StorageConfig struct {
-	Directory    string            `mapstructure:"directory"`
-	PublicURL    string            `mapstructure:"public_url"`
-	MaxSize      int64             `mapstructure:"max_size"`
-	AllowedTypes map[string]string `mapstructure:"allowed_types"`
+	Directory         string            `mapstructure:"directory"`
+	PublicURL         string            `mapstructure:"public_url"`
+	MaxSize           int64             `mapstructure:"max_size"`
+	RateLimit         int               `mapstructure:"rate_limit"`
+	RateWindowSeconds int               `mapstructure:"rate_window_seconds"`
+	AllowedTypes      map[string]string `mapstructure:"allowed_types"`
 }
 
 // Cfg 是全局配置对象：InitConfig 解析完配置文件后填充它，包内各处直接读取。
 var Cfg Config
 
-// defaultJWTSecret 是 config.yaml.example 中自带的占位密钥，
-// 生产环境绝不可继续使用（validateConfig 在 release 模式下会拒绝）。
-const defaultJWTSecret = "d919498c-f836-4a65-e6de-1a4f26959e64"
+// defaultJWTSecret 是 config.yaml.example 中自带的公开占位密钥，生产环境绝不可使用。
+// legacyJWTSecret 是早期示例/默认配置使用过的公开密钥，也必须一并拒绝，避免升级后留下已知密钥。
+const (
+	defaultJWTSecret = "plinth-jwt-secret-key-change-in-production"
+	legacyJWTSecret  = "d919498c-f836-4a65-e6de-1a4f26959e64"
+)
+
+func isInsecureJWTSecret(secret string) bool {
+	return secret == defaultJWTSecret || secret == legacyJWTSecret
+}
+
+// replaceInsecureJWTSecret 把模板/历史默认密钥替换为进程级随机密钥。
+// 这样即便以 debug 模式直接复制模板启动，公开密钥也不能用于伪造令牌；
+// 重启后旧令牌失效，这是使用不安全默认值时的预期安全代价。
+func replaceInsecureJWTSecret() error {
+	if !isInsecureJWTSecret(Cfg.JWT.Secret) {
+		return nil
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Errorf("generate ephemeral jwt secret: %w", err)
+	}
+	Cfg.JWT.Secret = hex.EncodeToString(b)
+	return nil
+}
 
 func InitConfig(cfgFile string) error {
 	if cfgFile != "" {
@@ -223,6 +249,8 @@ func setConfigDefaults() {
 	viper.SetDefault("storage.directory", "storage/uploads")
 	viper.SetDefault("storage.public_url", "/uploads")
 	viper.SetDefault("storage.max_size", 10)
+	viper.SetDefault("storage.rate_limit", 60)
+	viper.SetDefault("storage.rate_window_seconds", 60)
 	viper.SetDefault("storage.allowed_types", map[string]string{
 		"jpg":  "image/jpeg",
 		"jpeg": "image/jpeg",
@@ -264,7 +292,7 @@ func validateConfig() error {
 		return fmt.Errorf("jwt.refresh_expire must be > 0")
 	}
 	if Cfg.Server.Mode == "release" {
-		if Cfg.JWT.Secret == defaultJWTSecret {
+		if isInsecureJWTSecret(Cfg.JWT.Secret) {
 			return fmt.Errorf("jwt.secret must be changed from the default value in release mode")
 		}
 		if len(Cfg.JWT.Secret) < 32 {

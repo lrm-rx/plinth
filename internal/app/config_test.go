@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -136,5 +137,54 @@ func TestJWTRefreshExpireEnvOverride(t *testing.T) {
 	}
 	if Cfg.JWT.RefreshExpire != 1234 {
 		t.Fatalf("jwt.refresh_expire env override = %d, want 1234", Cfg.JWT.RefreshExpire)
+	}
+}
+
+// TestReleaseRejectsPlaceholderJWTSecrets 验证 release 模式拒绝公开模板密钥与历史默认密钥。
+func TestReleaseRejectsPlaceholderJWTSecrets(t *testing.T) {
+	previous := Cfg
+	t.Cleanup(func() {
+		Cfg = previous
+		viper.Reset()
+	})
+	for name, secret := range map[string]string{
+		"template": defaultJWTSecret,
+		"legacy":   legacyJWTSecret,
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Reset()
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			content := fmt.Sprintf("server:\n  mode: release\ndatabase:\n  driver: mysql\n  dbname: plinth\njwt:\n  secret: %s\n", secret)
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			if err := InitConfig(path); err == nil {
+				t.Fatalf("release mode accepted insecure JWT secret %q", secret)
+			}
+		})
+	}
+
+	viper.Reset()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := "server:\n  mode: release\ndatabase:\n  driver: mysql\n  dbname: plinth\njwt:\n  secret: test-only-strong-secret-at-least-32-bytes-12345\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := InitConfig(path); err != nil {
+		t.Fatalf("release mode rejected strong JWT secret: %v", err)
+	}
+}
+
+func TestRuntimeReplacesInsecureJWTSecret(t *testing.T) {
+	previous := Cfg
+	t.Cleanup(func() { Cfg = previous })
+	for _, secret := range []string{defaultJWTSecret, legacyJWTSecret} {
+		Cfg.JWT.Secret = secret
+		if err := replaceInsecureJWTSecret(); err != nil {
+			t.Fatalf("replaceInsecureJWTSecret() error = %v", err)
+		}
+		if isInsecureJWTSecret(Cfg.JWT.Secret) || len(Cfg.JWT.Secret) < 32 {
+			t.Fatalf("runtime secret was not replaced with a strong random value: len=%d", len(Cfg.JWT.Secret))
+		}
 	}
 }

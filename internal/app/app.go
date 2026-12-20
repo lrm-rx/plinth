@@ -18,6 +18,10 @@ func Load(cfgFile string) error {
 	if err := InitConfig(cfgFile); err != nil {
 		return fmt.Errorf("init config: %w", err)
 	}
+	replacedDefaultSecret := isInsecureJWTSecret(Cfg.JWT.Secret)
+	if err := replaceInsecureJWTSecret(); err != nil {
+		return err
+	}
 
 	if err := InitTimezone(); err != nil {
 		return fmt.Errorf("init timezone: %w", err)
@@ -27,8 +31,8 @@ func Load(cfgFile string) error {
 	Log.Info("config loaded successfully")
 	Log.Infof("timezone set to %s", Cfg.Timezone)
 
-	if Cfg.JWT.Secret == defaultJWTSecret {
-		Log.Warn("jwt.secret 仍为默认值，部署生产前请务必修改")
+	if replacedDefaultSecret {
+		Log.Warn("jwt.secret 仍为示例默认值，已为本进程生成随机临时密钥；请在配置中设置固定强密钥")
 	}
 
 	return nil

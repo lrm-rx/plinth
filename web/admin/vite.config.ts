@@ -24,6 +24,7 @@ export default defineConfig({
     proxy: {
       '/admin': 'http://localhost:8080',
       '/api': 'http://localhost:8080',
+      '/uploads': 'http://localhost:8080',
     },
   },
   build: {

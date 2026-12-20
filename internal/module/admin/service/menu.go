@@ -14,11 +14,12 @@ type MenuService struct {
 	menuRepo *repository.MenuRepo
 	roleRepo *repository.RoleRepo
 	userRepo *repository.UserRepo
+	roleSvc  *RoleService
 }
 
 // NewMenuService 由 fx 注入菜单/角色/用户仓储（汇总用户菜单与权限时需要查用户角色）。
 func NewMenuService(menuRepo *repository.MenuRepo, roleRepo *repository.RoleRepo, userRepo *repository.UserRepo) *MenuService {
-	return &MenuService{menuRepo: menuRepo, roleRepo: roleRepo, userRepo: userRepo}
+	return &MenuService{menuRepo: menuRepo, roleRepo: roleRepo, userRepo: userRepo, roleSvc: NewRoleService(roleRepo, menuRepo)}
 }
 
 type CreateMenuRequest struct {
@@ -50,6 +51,9 @@ type UpdateMenuRequest struct {
 }
 
 func (s *MenuService) Create(ctx context.Context, req *CreateMenuRequest) error {
+	if err := validateMenuAPIIDs(ctx, req.APIIDs); err != nil {
+		return err
+	}
 	menu := &model.SysMenu{
 		ParentID:   req.ParentID,
 		Name:       req.Name,
@@ -78,6 +82,11 @@ func (s *MenuService) GetByID(ctx context.Context, id uint) (*model.SysMenu, err
 }
 
 func (s *MenuService) Update(ctx context.Context, id uint, req *UpdateMenuRequest) error {
+	if req.APIIDs != nil {
+		if err := validateMenuAPIIDs(ctx, *req.APIIDs); err != nil {
+			return err
+		}
+	}
 	menu, err := s.menuRepo.GetByID(ctx, id)
 	if err != nil {
 		return notFoundOr(err, "菜单不存在")
@@ -106,7 +115,7 @@ func (s *MenuService) Update(ctx context.Context, id uint, req *UpdateMenuReques
 	menu.Visible = req.Visible
 	menu.Status = req.Status
 
-	return repository.Transaction(ctx, func(ctx context.Context) error {
+	if err := repository.Transaction(ctx, func(ctx context.Context) error {
 		if err := s.menuRepo.Update(ctx, menu); err != nil {
 			return err
 		}
@@ -114,7 +123,11 @@ func (s *MenuService) Update(ctx context.Context, id uint, req *UpdateMenuReques
 			return s.menuRepo.SetAPIs(ctx, id, *req.APIIDs)
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// 菜单启停或 API 绑定变化会影响已绑定该菜单的角色，必须同步重建策略。
+	return s.roleSvc.RebuildTenantPolicies(ctx)
 }
 
 func (s *MenuService) Delete(ctx context.Context, id uint) error {
@@ -125,7 +138,10 @@ func (s *MenuService) Delete(ctx context.Context, id uint) error {
 	if has {
 		return errors.New("存在子菜单，无法删除")
 	}
-	return s.menuRepo.Delete(ctx, id)
+	if err := s.menuRepo.Delete(ctx, id); err != nil {
+		return err
+	}
+	return s.roleSvc.RebuildTenantPolicies(ctx)
 }
 
 func (s *MenuService) GetTree(ctx context.Context) ([]*model.SysMenu, error) {
@@ -146,6 +162,9 @@ func (s *MenuService) GetUserMenuTree(ctx context.Context, userID uint) ([]*mode
 
 	menuIDSet := make(map[uint]bool)
 	for _, role := range user.Roles {
+		if role.Status != 1 {
+			continue
+		}
 		menus, err := s.roleRepo.GetMenusByRoleID(ctx, role.ID)
 		if err != nil {
 			continue
@@ -189,13 +208,16 @@ func (s *MenuService) GetUserPermissions(ctx context.Context, userID uint) ([]st
 
 	// 超级管理员拥有全部权限：直接返回通配符 "*"
 	for _, role := range user.Roles {
-		if role.Code == model.SuperAdminRoleCode {
+		if role.Status == 1 && role.Code == model.SuperAdminRoleCode {
 			return []string{"*"}, nil
 		}
 	}
 
 	menuIDSet := make(map[uint]bool)
 	for _, role := range user.Roles {
+		if role.Status != 1 {
+			continue
+		}
 		menus, err := s.roleRepo.GetMenusByRoleID(ctx, role.ID)
 		if err != nil {
 			continue

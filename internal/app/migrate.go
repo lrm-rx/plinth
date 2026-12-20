@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/lrm-rx/plinth/internal/model"
@@ -136,7 +137,10 @@ func SeedData() error {
 		Where("tenant_id = ? AND code = ?", model.PlatformTenantID, "admin").
 		Count(&count)
 	if count > 0 {
-		return SeedPlatformExtras()
+		if err := SeedPlatformExtras(); err != nil {
+			return err
+		}
+		return syncPostgresSequences()
 	}
 
 	Log.Info("seeding initial data...")
@@ -196,6 +200,9 @@ func SeedData() error {
 
 	Log.Warn("已创建默认管理员 admin/admin123（平台租户），请登录后立即修改密码")
 	Log.Info("seed data completed")
+	if err := syncPostgresSequences(); err != nil {
+		return fmt.Errorf("sync postgres sequences: %w", err)
+	}
 	return nil
 }
 
@@ -244,6 +251,12 @@ func defaultAPIs() []model.SysAPI {
 		{ID: 32, Path: "/admin/tenants/:id", Method: "GET", Group: "租户管理", Description: "租户详情"},
 		{ID: 33, Path: "/admin/tenants/:id", Method: "PUT", Group: "租户管理", Description: "更新租户"},
 		{ID: 34, Path: "/admin/tenants/:id", Method: "DELETE", Group: "租户管理", Description: "删除租户"},
+		// 角色 API 授权与租户功能分配（35-39）。显式登记后，租户管理员/普通角色也能通过菜单获得授权。
+		{ID: 35, Path: "/admin/apis/:id", Method: "GET", Group: "API管理", Description: "API详情"},
+		{ID: 36, Path: "/admin/roles/:id/apis", Method: "GET", Group: "角色管理", Description: "角色已授权接口"},
+		{ID: 37, Path: "/admin/roles/:id/apis", Method: "PUT", Group: "角色管理", Description: "分配角色接口"},
+		{ID: 38, Path: "/admin/tenants/:id/menus", Method: "GET", Group: "租户管理", Description: "租户功能分配详情"},
+		{ID: 39, Path: "/admin/tenants/:id/menus", Method: "PUT", Group: "租户管理", Description: "保存租户功能分配"},
 	}
 }
 
@@ -275,7 +288,7 @@ func defaultMenus(a []model.SysAPI) []model.SysMenu {
 		{ID: 31, ParentID: 3, Name: "新增角色", Sort: 2, Type: 2, Permission: "system:role:add", Visible: 1, Status: 1,
 			APIs: []model.SysAPI{a[6]}},
 		{ID: 32, ParentID: 3, Name: "编辑角色", Sort: 3, Type: 2, Permission: "system:role:edit", Visible: 1, Status: 1,
-			APIs: []model.SysAPI{a[7], a[8], a[10]}},
+			APIs: []model.SysAPI{a[7], a[8], a[10], a[35], a[36]}},
 		{ID: 33, ParentID: 3, Name: "删除角色", Sort: 4, Type: 2, Permission: "system:role:delete", Visible: 1, Status: 1,
 			APIs: []model.SysAPI{a[9]}},
 
@@ -316,7 +329,7 @@ func defaultMenus(a []model.SysAPI) []model.SysMenu {
 		{ID: 71, ParentID: 7, Name: "新增租户", Sort: 2, Type: 2, Permission: "system:tenant:add", Visible: 1, Status: 1,
 			APIs: []model.SysAPI{a[30]}},
 		{ID: 72, ParentID: 7, Name: "编辑租户", Sort: 3, Type: 2, Permission: "system:tenant:edit", Visible: 1, Status: 1,
-			APIs: []model.SysAPI{a[32]}},
+			APIs: []model.SysAPI{a[32], a[37], a[38]}},
 		{ID: 73, ParentID: 7, Name: "删除租户", Sort: 4, Type: 2, Permission: "system:tenant:delete", Visible: 1, Status: 1,
 			APIs: []model.SysAPI{a[33]}},
 	}
@@ -365,6 +378,10 @@ func SeedPlatformExtras() error {
 		}
 		createdMenus = append(createdMenus, m)
 	}
+	// 已存在的内置菜单也要补齐新增的 API 关联（升级既有安装）。
+	if err := syncBuiltInMenuAPIs(menus); err != nil {
+		return err
+	}
 	if len(createdMenus) == 0 {
 		return nil
 	}
@@ -382,5 +399,59 @@ func SeedPlatformExtras() error {
 		return err
 	}
 	Log.Info("seed platform extras: tenant management menus attached to platform admin")
+	return nil
+}
+
+// syncBuiltInMenuAPIs 幂等补齐平台内置菜单缺失的 API 关联。
+func syncBuiltInMenuAPIs(menus []model.SysMenu) error {
+	for i := range menus {
+		if len(menus[i].APIs) == 0 {
+			continue
+		}
+		var existing model.SysMenu
+		err := DB.Preload("APIs").
+			Where("tenant_id = ? AND id = ?", model.PlatformTenantID, menus[i].ID).
+			First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		have := make(map[uint]bool, len(existing.APIs))
+		for _, api := range existing.APIs {
+			have[api.ID] = true
+		}
+		var missing []model.SysAPI
+		for _, api := range menus[i].APIs {
+			if !have[api.ID] {
+				missing = append(missing, api)
+			}
+		}
+		if len(missing) > 0 {
+			if err := DB.Model(&existing).Association("APIs").Append(missing); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// syncPostgresSequences 在显式主键播种后把 PostgreSQL 序列推进到当前最大值。
+// MySQL 的 AUTO_INCREMENT 会自动推进，无需处理。
+func syncPostgresSequences() error {
+	if DB == nil || DB.Dialector.Name() != "postgres" {
+		return nil
+	}
+	tables := []string{"sys_tenant", "sys_user", "sys_role", "sys_menu", "sys_api", "sys_config", "sys_operation_log"}
+	for _, table := range tables {
+		statement := fmt.Sprintf(
+			"SELECT setval(pg_get_serial_sequence('%s', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM %s), 1), 1), true)",
+			table, table,
+		)
+		if err := DB.Exec(statement).Error; err != nil {
+			return fmt.Errorf("table %s: %w", table, err)
+		}
+	}
 	return nil
 }

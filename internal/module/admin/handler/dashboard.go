@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/lrm-rx/plinth/internal/middleware"
+	"github.com/lrm-rx/plinth/internal/model"
 	"github.com/lrm-rx/plinth/internal/module/admin/service"
 	"github.com/lrm-rx/plinth/internal/pkg/errcode"
 	"github.com/lrm-rx/plinth/internal/pkg/response"
@@ -46,6 +48,10 @@ func (h *DashboardHandler) Stats(c *gin.Context) {
 // @Success 200 {object} response.Response{data=service.SystemInfo}
 // @Router /admin/dashboard/system [get]
 func (h *DashboardHandler) System(c *gin.Context) {
+	if !canViewSystemInfo(c) {
+		response.Fail(c, errcode.ErrForbidden, "仅平台超级管理员可查看系统信息")
+		return
+	}
 	info, err := h.svc.SystemInfoStats(c.Request.Context())
 	if err != nil {
 		response.Fail(c, errcode.ErrForbidden, err.Error())
@@ -68,6 +74,10 @@ const systemStreamInterval = 2 * time.Second
 // @Success 200 {string} string "SSE 事件流"
 // @Router /admin/dashboard/system/stream [get]
 func (h *DashboardHandler) SystemStream(c *gin.Context) {
+	if !canViewSystemInfo(c) {
+		response.Fail(c, errcode.ErrForbidden, "仅平台超级管理员可查看系统信息")
+		return
+	}
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		response.Fail(c, errcode.ErrServer, "当前连接不支持 SSE 推送")
@@ -118,4 +128,16 @@ func (h *DashboardHandler) SystemStream(c *gin.Context) {
 			}
 		}
 	}
+}
+
+func canViewSystemInfo(c *gin.Context) bool {
+	if middleware.GetTenantID(c) != model.PlatformTenantID {
+		return false
+	}
+	for _, code := range middleware.GetRoleCodes(c) {
+		if code == model.SuperAdminRoleCode {
+			return true
+		}
+	}
+	return false
 }

@@ -89,6 +89,29 @@ func (d *UserRepo) ResetLoginFailure(ctx context.Context, id uint) error {
 		}).Error
 }
 
+// IncrementTokenVersionForTenant 使某租户下全部用户的已签发令牌失效，
+// 用于停用租户等生命周期变更。
+func (d *UserRepo) IncrementTokenVersionForTenant(ctx context.Context, tenantID uint) error {
+	return dbFrom(ctx).Model(&model.SysUser{}).
+		Where("tenant_id = ?", tenantID).
+		UpdateColumn("token_version", gorm.Expr("token_version + 1")).Error
+}
+
+// IncrementTokenVersionForRole 使拥有某角色的全部用户令牌失效，用于停用角色后
+// 防止重新启用时旧会话自动恢复权限。
+func (d *UserRepo) IncrementTokenVersionForRole(ctx context.Context, roleID uint) error {
+	var userIDs []uint
+	if err := dbFrom(ctx).Table("sys_user_role").Where("sys_role_id = ?", roleID).Pluck("sys_user_id", &userIDs).Error; err != nil {
+		return err
+	}
+	if len(userIDs) == 0 {
+		return nil
+	}
+	return dbFrom(ctx).Model(&model.SysUser{}).
+		Where("id IN ?", userIDs).
+		UpdateColumn("token_version", gorm.Expr("token_version + 1")).Error
+}
+
 // Update 只更新用户的基础字段；Roles 关联统一由 SetRoles 维护。
 // 注意：Update 会把传入的字段值原样写入数据库，不做任何加工——若需要修改
 // Password 列，请务必传入哈希后的密文，绝不能传明文。
