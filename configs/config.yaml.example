@@ -1,0 +1,83 @@
+# 全局时区，统一日志 / JWT / 数据库 / 定时任务等所有带时区的地方（IANA 名，如 Asia/Shanghai、UTC）
+# docker 部署时可由 compose 的 TIMEZONE 环境变量覆盖
+timezone: Asia/Shanghai
+
+server:
+  port: 8080
+  mode: debug # debug | release | test
+  # 允许的跨域来源；留空或不配置则回退为 "*"。生产环境建议配置显式白名单：
+  # allow_origins:
+  #   - https://admin.example.com
+  # 可信反向代理（IP 或 CIDR 列表）。留空表示不信任任何代理，ClientIP 取 TCP 对端地址；
+  # 部署在 Nginx/Traefik 之后时填代理地址，否则登录/验证码限流会把所有请求算作同一 IP。
+  # trusted_proxies:
+  #   - 127.0.0.1
+  #   - 172.16.0.0/12
+
+database:
+  driver: mysql # mysql | postgres
+  host: 127.0.0.1
+  port: 3306
+  username: root
+  password: root
+  dbname: plinth
+  charset: utf8mb4
+  max_idle_conns: 10
+  max_open_conns: 100
+  log_level: info # silent | error | warn | info
+
+redis:
+  host: 127.0.0.1
+  port: 6379
+  password: ""
+  db: 0
+  key_prefix: "plinth:"   # Redis key 全局前缀，避免多项目 key 冲突
+
+jwt:
+  secret: plinth-jwt-secret-key-change-in-production
+  expire: 7200            # access token 过期时间（秒）
+  refresh_expire: 604800  # refresh token 过期时间（秒，默认 7 天）
+  issuer: plinth
+
+# 登录安全：图形验证码、账户锁定与按 IP 的请求限流
+login:
+  captcha_enabled: true      # 登录图形验证码；关闭后登录不需要 captcha_id/captcha_code
+  max_failures: 5            # 同一账号连续失败多少次后锁定（按账号计数，换 IP 不会清零）
+  lock_minutes: 30           # 锁定时长（分钟）；锁定期内密码正确仍可登录并解锁
+  ip_rate_limit: 20          # 单个 IP 在窗口内允许的登录 / 验证码请求数
+  ip_rate_window_seconds: 60 # 限流窗口（秒）
+
+# 多租户模式开关（也可用环境变量 TENANCY_ENABLED=false 覆盖，环境变量优先级更高）
+# false = 单租户：所有数据固定在平台租户(0)，登录忽略 tenant_code，租户管理接口不注册
+tenancy:
+  enabled: true
+
+casbin:
+  model_path: configs/rbac_model.conf
+
+task:
+  concurrency: 10                  # Worker 并发数
+  queues:                          # 队列列表（按优先级从高到低）
+    - critical
+    - default
+    - low
+
+log:
+  level: info       # debug | info | warn | error
+  format: console   # console | json
+  directory: logs    # 文件日志目录；当前文件为 app.log
+  max_size: 100      # MB，达到大小后轮转，不按天主动切分
+  max_backups: 10    # 保留旧日志文件数量
+  max_age: 30        # days，文件日志旧文件最长保留天数；0 表示不按天数清理。数据库操作日志由系统配置 log.operation_retain_days 控制
+
+storage:
+  directory: storage/uploads # 本地上传目录，相对于应用工作目录
+  public_url: /uploads       # 公开文件访问路径前缀
+  max_size: 10               # 单个上传文件大小上限（MB）
+  # 扩展名与文件内容探测出的 MIME 必须同时匹配；SVG 默认不开放，避免脚本注入
+  allowed_types:
+    jpg: image/jpeg
+    jpeg: image/jpeg
+    png: image/png
+    gif: image/gif
+    webp: image/webp

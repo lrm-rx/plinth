@@ -1,0 +1,10 @@
+# 统一换行：仓库内一律 LF（Windows 的 core.autocrlf=true 不会再引入 CRLF 噪音）
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary

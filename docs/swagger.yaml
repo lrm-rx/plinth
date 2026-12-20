@@ -1,0 +1,1852 @@
+basePath: /
+definitions:
+  model.SysAPI:
+    properties:
+      created_at:
+        type: string
+      description:
+        type: string
+      group:
+        type: string
+      id:
+        type: integer
+      method:
+        type: string
+      path:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  model.SysConfig:
+    properties:
+      builtin:
+        type: boolean
+      created_at:
+        type: string
+      editable:
+        type: boolean
+      group:
+        type: string
+      id:
+        type: integer
+      is_public:
+        type: boolean
+      key:
+        type: string
+      name:
+        type: string
+      options:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      tenant_id:
+        type: integer
+      type:
+        type: string
+      updated_at:
+        type: string
+      value:
+        type: string
+    type: object
+  model.SysMenu:
+    properties:
+      apis:
+        description: |-
+          APIs 是当前菜单绑定的接口列表，经 sys_menu_api 中间表与 SysAPI 多对多关联。
+          接口字典(sys_api)为平台全局共享：同一接口 ID 可被不同租户的菜单复用。
+        items:
+          $ref: '#/definitions/model.SysAPI'
+        type: array
+      children:
+        description: |-
+          Children 是子节点列表，用于向前端返回整棵树；gorm:"-" 表示它不是数据库字段，
+          仅由服务端按 ParentID 递归组装；omitempty 让空树在 JSON 中省略该键。
+        items:
+          $ref: '#/definitions/model.SysMenu'
+        type: array
+      component:
+        type: string
+      created_at:
+        type: string
+      icon:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      parent_id:
+        type: integer
+      path:
+        type: string
+      permission:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+      tenant_id:
+        type: integer
+      type:
+        type: integer
+      updated_at:
+        type: string
+      visible:
+        type: integer
+    type: object
+  model.SysOperationLog:
+    properties:
+      action:
+        type: string
+      biz_code:
+        type: integer
+      client_ip:
+        type: string
+      created_at:
+        type: string
+      error_msg:
+        type: string
+      id:
+        type: integer
+      latency_ms:
+        type: integer
+      method:
+        type: string
+      module:
+        type: string
+      path:
+        type: string
+      req_params:
+        type: string
+      resp_params:
+        type: string
+      role_codes:
+        type: string
+      route:
+        type: string
+      status:
+        type: integer
+      success:
+        type: boolean
+      target_id:
+        type: string
+      tenant_id:
+        type: integer
+      trace_id:
+        type: string
+      updated_at:
+        type: string
+      user_agent:
+        type: string
+      user_id:
+        type: integer
+      username:
+        type: string
+    type: object
+  model.SysRole:
+    properties:
+      code:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      menus:
+        items:
+          $ref: '#/definitions/model.SysMenu'
+        type: array
+      name:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+      tenant_id:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  model.SysTenant:
+    properties:
+      code:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      remark:
+        type: string
+      status:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  model.SysUser:
+    properties:
+      avatar:
+        type: string
+      created_at:
+        type: string
+      email:
+        type: string
+      id:
+        type: integer
+      nickname:
+        type: string
+      phone:
+        type: string
+      roles:
+        items:
+          $ref: '#/definitions/model.SysRole'
+        type: array
+      status:
+        type: integer
+      tenant_id:
+        type: integer
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
+  response.Response:
+    properties:
+      code:
+        type: integer
+      data: {}
+      message:
+        type: string
+    type: object
+  service.AssignTenantMenusRequest:
+    properties:
+      menu_ids:
+        items:
+          type: integer
+        type: array
+    type: object
+  service.CreateAPIRequest:
+    properties:
+      description:
+        type: string
+      group:
+        type: string
+      method:
+        type: string
+      path:
+        type: string
+    required:
+    - method
+    - path
+    type: object
+  service.CreateConfigRequest:
+    properties:
+      group:
+        type: string
+      is_public:
+        type: boolean
+      key:
+        type: string
+      name:
+        type: string
+      options:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      type:
+        type: string
+      value:
+        type: string
+    required:
+    - key
+    - name
+    type: object
+  service.CreateMenuRequest:
+    properties:
+      api_ids:
+        items:
+          type: integer
+        type: array
+      component:
+        type: string
+      icon:
+        type: string
+      name:
+        type: string
+      parent_id:
+        type: integer
+      path:
+        type: string
+      permission:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+      type:
+        type: integer
+      visible:
+        type: integer
+    required:
+    - name
+    type: object
+  service.CreateRoleRequest:
+    properties:
+      code:
+        type: string
+      name:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+    required:
+    - code
+    - name
+    type: object
+  service.CreateTenantRequest:
+    properties:
+      code:
+        type: string
+      name:
+        type: string
+      remark:
+        type: string
+    required:
+    - code
+    - name
+    type: object
+  service.CreateUserRequest:
+    properties:
+      email:
+        type: string
+      nickname:
+        type: string
+      password:
+        maxLength: 18
+        minLength: 8
+        type: string
+      phone:
+        type: string
+      role_ids:
+        items:
+          type: integer
+        type: array
+      status:
+        type: integer
+      username:
+        type: string
+    required:
+    - password
+    - username
+    type: object
+  service.DashboardStats:
+    properties:
+      api_count:
+        type: integer
+      menu_count:
+        type: integer
+      role_count:
+        type: integer
+      user_count:
+        type: integer
+    type: object
+  service.GPUInfo:
+    properties:
+      name:
+        type: string
+      temp_c:
+        type: number
+      util_percent:
+        type: number
+    type: object
+  service.LoginRequest:
+    properties:
+      captcha_code:
+        type: string
+      captcha_id:
+        type: string
+      password:
+        type: string
+      tenant_code:
+        type: string
+      username:
+        type: string
+    required:
+    - password
+    - username
+    type: object
+  service.LoginResponse:
+    properties:
+      expires_at:
+        description: access token 过期时间（Unix 秒）
+        type: integer
+      nickname:
+        type: string
+      refresh_expires_at:
+        description: refresh token 过期时间（Unix 秒）
+        type: integer
+      refresh_token:
+        description: RefreshToken 只用于 POST /admin/refresh 换发新令牌对，不能访问业务接口。
+        type: string
+      tenant_code:
+        type: string
+      tenant_id:
+        type: integer
+      token:
+        description: access token
+        type: string
+      user_id:
+        type: integer
+      username:
+        type: string
+    type: object
+  service.RefreshTokenRequest:
+    properties:
+      refresh_token:
+        type: string
+    type: object
+  service.RoleAPIItem:
+    properties:
+      method:
+        type: string
+      path:
+        type: string
+    type: object
+  service.SetRoleAPIsRequest:
+    properties:
+      apis:
+        items:
+          $ref: '#/definitions/service.RoleAPIItem'
+        type: array
+    required:
+    - apis
+    type: object
+  service.SetRoleMenusRequest:
+    properties:
+      menu_ids:
+        items:
+          type: integer
+        type: array
+    required:
+    - menu_ids
+    type: object
+  service.SystemInfo:
+    properties:
+      cpu_percent:
+        type: number
+      cpu_temp_c:
+        description: CPUTempC CPU 温度（摄氏度）；0 表示当前平台/机器读不到。
+        type: number
+      go_mem_alloc_mb:
+        type: number
+      goroutines:
+        type: integer
+      gpus:
+        description: GPUs 检测到的显卡（NVIDIA 经 nvidia-smi、AMD 经 rocm-smi）；未检测到时为空。
+        items:
+          $ref: '#/definitions/service.GPUInfo'
+        type: array
+      hostname:
+        type: string
+      kernel_arch:
+        type: string
+      mem_percent:
+        type: number
+      mem_total_mb:
+        type: integer
+      mem_used_mb:
+        type: integer
+      os:
+        type: string
+      platform:
+        type: string
+      uptime_seconds:
+        type: integer
+    type: object
+  service.UpdateAPIRequest:
+    properties:
+      description:
+        type: string
+      group:
+        type: string
+      method:
+        type: string
+      path:
+        type: string
+    type: object
+  service.UpdateConfigRequest:
+    properties:
+      group:
+        type: string
+      is_public:
+        type: boolean
+      name:
+        type: string
+      options:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      type:
+        type: string
+      value:
+        type: string
+    required:
+    - name
+    type: object
+  service.UpdateMenuRequest:
+    properties:
+      api_ids:
+        items:
+          type: integer
+        type: array
+      component:
+        type: string
+      icon:
+        type: string
+      name:
+        type: string
+      parent_id:
+        type: integer
+      path:
+        type: string
+      permission:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+      type:
+        type: integer
+      visible:
+        type: integer
+    type: object
+  service.UpdateRoleRequest:
+    properties:
+      name:
+        type: string
+      remark:
+        type: string
+      sort:
+        type: integer
+      status:
+        type: integer
+    type: object
+  service.UpdateTenantRequest:
+    properties:
+      code:
+        type: string
+      name:
+        type: string
+      remark:
+        type: string
+      status:
+        type: integer
+    type: object
+  service.UpdateUserRequest:
+    properties:
+      avatar:
+        type: string
+      email:
+        type: string
+      nickname:
+        type: string
+      password:
+        maxLength: 18
+        minLength: 8
+        type: string
+      phone:
+        type: string
+      role_ids:
+        items:
+          type: integer
+        type: array
+      status:
+        type: integer
+    type: object
+info:
+  contact: {}
+  description: |-
+    模块化 Go 后台管理框架：多租户、RBAC（Casbin）、操作审计、任务队列、文件上传。
+    认证方式：先调用 POST /admin/login 获取 token（access token），在右上角 Authorize 中填写 "Bearer {token}"。
+    业务响应统一为 {code, message, data}，code=0 表示成功；HTTP 状态码与业务码相互独立。
+  title: Plinth Admin API
+  version: "1.0"
+paths:
+  /admin/apis:
+    get:
+      parameters:
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 10，最大 100）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 接口列表（分页）
+      tags:
+      - 接口管理
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 接口信息
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateAPIRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 新增接口（API 字典）
+      tags:
+      - 接口管理
+  /admin/apis/{id}:
+    delete:
+      parameters:
+      - description: 接口ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除接口
+      tags:
+      - 接口管理
+    get:
+      parameters:
+      - description: 接口ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysAPI'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 接口详情
+      tags:
+      - 接口管理
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 接口ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateAPIRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新接口
+      tags:
+      - 接口管理
+  /admin/apis/all:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.SysAPI'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 全部接口（不分页）
+      tags:
+      - 接口管理
+  /admin/captcha:
+    get:
+      description: 返回 captcha_id 与 image（data:image/png;base64,...）。关闭验证码时只返回 enabled=false。按
+        IP 限流。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 获取登录图形验证码
+      tags:
+      - 认证
+  /admin/configs:
+    get:
+      parameters:
+      - description: 只返回指定分组
+        in: query
+        name: group
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.SysConfig'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 系统配置列表
+      tags:
+      - 系统配置
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 配置项
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 新增配置项
+      tags:
+      - 系统配置
+    put:
+      consumes:
+      - application/json
+      description: 请求体形如 {"items":[{"key":"site.name","value":"..."}]}，事务提交后统一刷新缓存。
+      parameters:
+      - description: '批量配置项 {items: []service.ConfigItem}'
+        in: body
+        name: data
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 批量更新配置项
+      tags:
+      - 系统配置
+  /admin/configs/{id}:
+    delete:
+      parameters:
+      - description: 配置ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除配置项
+      tags:
+      - 系统配置
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 配置ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新单个配置项
+      tags:
+      - 系统配置
+  /admin/configs/refresh:
+    post:
+      description: 带 key 只刷新指定键，不带则全量刷新本租户配置缓存。
+      parameters:
+      - description: 配置键
+        in: query
+        name: key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 刷新配置缓存
+      tags:
+      - 系统配置
+  /admin/dashboard/stats:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.DashboardStats'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 控制台统计（当前租户）
+      tags:
+      - 控制台
+  /admin/dashboard/system:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SystemInfo'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 系统实时信息（仅平台管理员）
+      tags:
+      - 控制台
+  /admin/dashboard/system/stream:
+    get:
+      description: text/event-stream，每 2 秒推送一帧 JSON。
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: SSE 事件流
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: 系统实时信息 SSE 流（仅平台管理员）
+      tags:
+      - 控制台
+  /admin/login:
+    post:
+      consumes:
+      - application/json
+      description: 校验图形验证码与用户名密码，成功返回 access token 与 refresh token。业务失败仍为 HTTP 200，看业务码：20005
+        验证码错误、20006 账户锁定、60001 需选择租户、20003 账号或密码错误。
+      parameters:
+      - description: 登录参数
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.LoginResponse'
+              type: object
+      summary: 用户登录
+      tags:
+      - 认证
+  /admin/logout:
+    post:
+      description: 同时拉黑 access token 与 refresh token。refresh token 放 X-Refresh-Token
+        头（或 JSON body 的 refresh_token 字段）。
+      parameters:
+      - description: refresh token（也可放 body）
+        in: header
+        name: X-Refresh-Token
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 退出登录
+      tags:
+      - 认证
+  /admin/menus:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 菜单信息
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateMenuRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 新增菜单
+      tags:
+      - 菜单
+  /admin/menus/{id}:
+    delete:
+      parameters:
+      - description: 菜单ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除菜单
+      tags:
+      - 菜单
+    get:
+      parameters:
+      - description: 菜单ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysMenu'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 菜单详情
+      tags:
+      - 菜单
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 菜单ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateMenuRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新菜单
+      tags:
+      - 菜单
+  /admin/menus/tree:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 完整菜单树（管理端）
+      tags:
+      - 菜单
+  /admin/menus/user:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 当前用户可见菜单树（左侧导航）
+      tags:
+      - 菜单
+  /admin/operation-logs:
+    delete:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 清空操作日志
+      tags:
+      - 操作日志
+    get:
+      parameters:
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 10，最大 100）
+        in: query
+        name: page_size
+        type: integer
+      - description: 操作人用户名
+        in: query
+        name: username
+        type: string
+      - description: 模块
+        in: query
+        name: module
+        type: string
+      - description: 客户端 IP
+        in: query
+        name: client_ip
+        type: string
+      - description: 是否成功（true/1 或 false/0）
+        in: query
+        name: success
+        type: string
+      - description: 关键字
+        in: query
+        name: keyword
+        type: string
+      - description: 开始时间
+        in: query
+        name: start_time
+        type: string
+      - description: 结束时间
+        in: query
+        name: end_time
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 操作日志列表（分页）
+      tags:
+      - 操作日志
+  /admin/operation-logs/{id}:
+    delete:
+      parameters:
+      - description: 日志ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除一条操作日志
+      tags:
+      - 操作日志
+    get:
+      parameters:
+      - description: 日志ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysOperationLog'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 操作日志详情
+      tags:
+      - 操作日志
+  /admin/permissions:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    type: string
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 当前用户权限标识集合
+      tags:
+      - 认证
+  /admin/profile:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysUser'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 当前用户资料
+      tags:
+      - 认证
+  /admin/refresh:
+    post:
+      consumes:
+      - application/json
+      description: '用 refresh token 换发新的一对 access/refresh token，旧 refresh token 立即作废。refresh
+        token 可放 JSON body 或 Authorization: Bearer 头。'
+      parameters:
+      - description: refresh token（body）；也可用 Authorization 头
+        in: body
+        name: data
+        schema:
+          $ref: '#/definitions/service.RefreshTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.LoginResponse'
+              type: object
+      summary: 刷新令牌
+      tags:
+      - 认证
+  /admin/roles:
+    get:
+      parameters:
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 10，最大 100）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 角色列表（分页）
+      tags:
+      - 角色
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 角色信息
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 创建角色
+      tags:
+      - 角色
+  /admin/roles/{id}:
+    delete:
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除角色
+      tags:
+      - 角色
+    get:
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysRole'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 角色详情
+      tags:
+      - 角色
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新角色
+      tags:
+      - 角色
+  /admin/roles/{id}/apis:
+    get:
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/service.RoleAPIItem'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 角色已授权的接口列表
+      tags:
+      - 角色
+    put:
+      consumes:
+      - application/json
+      description: 不经过菜单，直接按接口列表重建该角色的 Casbin 策略。
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 接口列表
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.SetRoleAPIsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 直接给角色绑定接口
+      tags:
+      - 角色
+  /admin/roles/{id}/menus:
+    put:
+      consumes:
+      - application/json
+      description: 按菜单关联的 API 自动重建该角色的 Casbin 策略。
+      parameters:
+      - description: 角色ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 菜单 ID 列表
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.SetRoleMenusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 给角色分配菜单
+      tags:
+      - 角色
+  /admin/roles/all:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.SysRole'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 全部角色（下拉选择用）
+      tags:
+      - 角色
+  /admin/tenants:
+    get:
+      parameters:
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 10，最大 100）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 租户列表（分页）
+      tags:
+      - 租户
+    post:
+      consumes:
+      - application/json
+      description: 自动复制平台菜单模板、创建租户超管账号并同步授权策略。仅平台超管可用。
+      parameters:
+      - description: 租户信息
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateTenantRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysTenant'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 创建租户
+      tags:
+      - 租户
+  /admin/tenants/{id}:
+    delete:
+      parameters:
+      - description: 租户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除租户
+      tags:
+      - 租户
+    get:
+      parameters:
+      - description: 租户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysTenant'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 租户详情
+      tags:
+      - 租户
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 租户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateTenantRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新租户
+      tags:
+      - 租户
+  /admin/tenants/{id}/menus:
+    get:
+      description: 返回平台可分配菜单树与目标租户当前已分配集合。
+      parameters:
+      - description: 租户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 租户当前功能分配详情
+      tags:
+      - 租户
+    put:
+      consumes:
+      - application/json
+      description: 以菜单 ID 集合收敛该租户的菜单与授权（白名单）。
+      parameters:
+      - description: 租户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 菜单 ID 列表
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.AssignTenantMenusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 保存租户功能分配
+      tags:
+      - 租户
+  /admin/users:
+    get:
+      parameters:
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 10，最大 100）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 用户列表（分页）
+      tags:
+      - 用户
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 用户信息（密码需满足强度要求）
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateUserRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 创建用户
+      tags:
+      - 用户
+  /admin/users/{id}:
+    delete:
+      parameters:
+      - description: 用户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 删除用户
+      tags:
+      - 用户
+    get:
+      parameters:
+      - description: 用户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.SysUser'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 用户详情
+      tags:
+      - 用户
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 用户ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 更新字段（password 留空不修改）
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateUserRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: 更新用户
+      tags:
+      - 用户
+  /api/configs/public:
+    get:
+      description: 返回当前租户下所有 is_public 的配置 key→value；租户由 tenant_code 查询参数 / X-Tenant-Code
+        头识别，缺省为平台租户。单租户模式下固定平台租户。
+      parameters:
+      - description: 租户编码（可选）
+        in: query
+        name: tenant_code
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 公开配置项
+      tags:
+      - 公开
+  /api/health:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 健康检查
+      tags:
+      - 公开
+  /api/tenants:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 启用中的租户列表（登录页下拉用）
+      tags:
+      - 公开
+  /api/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: multipart/form-data，文件字段名 file；按扩展名与内容探测的 MIME 双重校验，大小上限由 storage.max_size
+        控制。
+      parameters:
+      - description: 待上传文件
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 上传文件
+      tags:
+      - 公开
+securityDefinitions:
+  BearerAuth:
+    description: 填入 "Bearer {accessToken}"
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
